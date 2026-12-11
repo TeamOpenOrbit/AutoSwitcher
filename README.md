@@ -60,8 +60,8 @@ uv tool install --editable .
 | --- | --- |
 | `autoswitch status [--json] [--refresh]` | 계정별 로그인 상태, 5시간과 7일 사용률, 리셋 시각, 데이터 나이, 그 계정으로 실행 중인 세션을 보여 줍니다. `--refresh`는 비공식 사용량 API로 쉬고 있는 계정의 숫자를 갱신합니다. |
 | `autoswitch run [--account NAME] [--dry-run] [claude 옵션...]` | 자동 전환 모드로 `claude`를 실행합니다. `--dry-run`은 전환 판단만 기록하고 실제로 끊거나 다시 띄우지 않습니다. |
-| `autoswitch switch NAME [--dry-run]` | 실행 중인 세션을 다음 안전한 경계에서 `NAME` 계정으로 옮기도록 요청합니다. 세션 안에서 `!autoswitch switch NAME`으로 부르면 그 세션만 대상이 됩니다. |
-| `autoswitch add NAME [--config-dir PATH]` | 계정을 등록합니다. `--config-dir`이 없으면 관리용 디렉터리를 만들고 `claude auth login`을 실행합니다. |
+| `autoswitch switch NAME [--run PID] [--dry-run]` | 실행 중인 세션을 다음 안전한 경계에서 `NAME` 계정으로 옮기도록 요청합니다. 세션 안에서 `!autoswitch switch NAME`으로 부르면 그 세션만 대상이 됩니다. 밖에서 부를 때 실행 중인 세션이 여럿이면 `--run`에 `status`의 SESSIONS 열에 나온 PID를 줍니다. |
+| `autoswitch add NAME [--config-dir PATH]` | 계정을 등록합니다. `--config-dir`이 없으면 관리용 디렉터리를 만듭니다. 그 디렉터리가 로그인되어 있지 않으면 `claude auth login`을 실행합니다. |
 
 `-p`(`--print`)를 쓰거나 `mcp`, `auth`, `doctor` 같은 하위 명령을 주면 감독 없이 가장 여유 있는 계정으로 `claude`를 바로 실행합니다.
 
@@ -84,7 +84,7 @@ uv tool install --editable .
 2. statusline 명령이 `rate_limits`를 받을 때마다 그 계정의 사용량 파일을 갱신합니다. 원래 쓰던 statusline 출력은 그대로 이어서 보여 줍니다.
 3. `Stop` 훅이 오면 감독 프로세스가 전환 여부를 판단합니다. 임계치를 넘었고, `background_tasks`가 비어 있고, 대상 계정이 로그인되어 있으면 전환을 예약합니다.
 4. 예약된 상태에서 다음 경계가 오면 실제로 전환합니다. 경계는 세 가지입니다.
-	- 사용자가 다음 프롬프트를 보냅니다. `UserPromptSubmit` 훅이 그 프롬프트를 막고 감독 프로세스에 넘깁니다. 새 계정에서 그 프롬프트를 그대로 다시 보냅니다.
+	- 사용자가 다음 프롬프트를 보냅니다. `UserPromptSubmit` 훅이 그 프롬프트를 막고 감독 프로세스에 넘깁니다. 새 계정에서 그 프롬프트를 그대로 다시 보냅니다. `/`로 시작하는 프롬프트(`/exit`, `/clear` 같은 명령)는 막지 않고 지금 계정에서 실행합니다. 전환은 그다음 일반 프롬프트에서 합니다.
 	- 사용자가 자리를 비워 `Notification`의 `idle_prompt`가 옵니다.
 	- 턴이 `StopFailure`로 끝났고 오류가 `rate_limit`처럼 계정 문제입니다. 이때는 예약 없이 바로 전환하고 `resume_prompt`를 보냅니다.
 5. 전환은 `claude`에 `SIGTERM`을 보내 정상 종료시킨 뒤, 새 계정으로 `claude --resume <session_id> [프롬프트]`를 띄우는 방식입니다.
@@ -158,8 +158,8 @@ RUNNING --경계--> PROBATION(새 계정) --SessionStart(같은 ID) + 프롬프�
 | `usage/<계정>.json` | 그 계정으로 도는 세션의 statusline |
 | `cooldown/<계정>.json` | 감독 프로세스 |
 | `runs/<pid>/events.jsonl` | 그 감독 프로세스의 `claude`가 실행한 훅 |
-| `runs/<pid>/armed.json`, `state.json` | 그 감독 프로세스 |
-| `runs/<pid>/request.json` | `switch` |
+| `runs/<pid>/armed.json`, `state.json`, `settings.json` | 그 감독 프로세스 |
+| `runs/<pid>/request.json` | `switch`. 감독 프로세스가 읽은 뒤 지움 |
 | `journal.jsonl` | 감독 프로세스. 추가만 함 |
 
 파일마다 쓰는 쪽을 하나로 나눠서 잠금이 필요 없게 했습니다. JSON 파일은 임시 파일에 쓴 뒤 rename합니다. 토큰은 어떤 파일과 로그에도 남기지 않습니다.
@@ -178,6 +178,8 @@ uv run pytest
 - 백그라운드 작업 중에는 예약하지 않음
 - 전환 실패 후 복구: 새 계정이 시작하자마자 죽거나 `SessionStart`를 보내지 않으면 원래 계정으로 같은 세션과 같은 프롬프트를 되살립니다. 자격증명 파일은 바이트 단위로 그대로입니다.
 - 대상 계정이 로그인되어 있지 않으면 끊지 않음
+- `idle_prompt`가 오면 프롬프트 없이 옮기고, `StopFailure`의 `rate_limit`이면 바로 옮기면서 `resume_prompt`를 보냄
+- `autoswitch switch`로 요청하면 쉬고 있는 세션을 다음 프롬프트에서 옮김
 - `--dry-run`은 판단만 기록
 
 ## 알려진 한계
