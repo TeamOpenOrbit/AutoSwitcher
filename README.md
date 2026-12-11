@@ -177,10 +177,11 @@ uv run pytest
 - 작업 중 한도 임박, 경계에서 전환, resume: 턴 도중 사용률이 92%가 되어도 도구 실행이 끝날 때까지 끊지 않습니다. 다음 프롬프트에서 다른 계정으로 옮기고 같은 세션의 이전 대화를 읽습니다.
 - 백그라운드 작업 중에는 예약하지 않음
 - 전환 실패 후 복구: 새 계정이 시작하자마자 죽거나 `SessionStart`를 보내지 않으면 원래 계정으로 같은 세션과 같은 프롬프트를 되살립니다. 자격증명 파일은 바이트 단위로 그대로입니다.
+- 새 계정이 세션은 열었지만 넘긴 프롬프트를 받지 않으면("This session belongs to another account" 대화상자가 첫 메시지를 막는 경우) 확인 기간이 끝날 때 원래 계정으로 되돌림
 - 대상 계정이 로그인되어 있지 않으면 끊지 않음
 - `idle_prompt`가 오면 프롬프트 없이 옮기고, `StopFailure`의 `rate_limit`이면 바로 옮기면서 `resume_prompt`를 보냄
 - `autoswitch switch`로 요청하면 쉬고 있는 세션을 다음 프롬프트에서 옮김
-- `--dry-run`은 판단만 기록
+- `--dry-run`은 판단만 기록하고 대상 계정의 `.claude.json`도 건드리지 않음
 
 ## 알려진 한계
 
@@ -190,4 +191,8 @@ uv run pytest
 - Orca 에이전트 탭처럼 다른 프로그램이 `claude`를 직접 띄우면 감독할 수 없습니다. 그 터미널 안에서 `autoswitch run`을 실행해야 합니다.
 - 관리용 계정 디렉터리의 `settings.json`은 `base_config_dir`의 파일을 가리키는 링크입니다. Claude Code가 이 링크를 일반 파일로 바꿔 쓰면 그 계정의 설정이 따로 놀게 됩니다. `autoswitch`는 실제 파일을 덮어쓰지 않습니다.
 - `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`이 설정되어 있으면 계정을 바꿔도 의미가 없으므로 자동 전환을 끕니다.
+- 전환 흐름 전체는 가짜 `claude`로만 검증했습니다. 실제 대화형 `claude`에서 `--settings` 훅이 실행되는지, 막기 JSON이 프롬프트를 멈추는지, `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG`가 대화상자를 끄는지는 아직 실제 계정으로 확인하지 않았습니다.
+- 사용자가 직접 `--settings`를 넘기면 `autoswitch`의 `--settings`와 어떻게 합쳐지는지 확인하지 않았습니다.
+- 넘겨받은 프롬프트가 `-`로 시작하거나 `doctor`처럼 하위 명령 이름과 같으면 재실행할 때 `claude`가 옵션이나 하위 명령으로 읽을 수 있습니다.
+- 대상 계정으로 다른 `claude`가 떠 있으면, 그 프로세스와 `autoswitch`가 대상의 `.claude.json`을 같은 순간에 쓸 때 한쪽 변경이 사라질 수 있습니다. 쓰기 전에 `.claude.json.autoswitch-backup`을 남깁니다.
 - macOS와 Linux만 지원합니다.
