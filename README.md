@@ -183,6 +183,14 @@ uv run pytest
 - `autoswitch switch`로 요청하면 쉬고 있는 세션을 다음 프롬프트에서 옮김
 - `--dry-run`은 판단만 기록하고 대상 계정의 `.claude.json`도 건드리지 않음
 
+실제 `claude` 바이너리와 맞는지는 `scripts/check_real_claude.py`로 확인합니다. 로그인하지 않은 임시 `CLAUDE_CONFIG_DIR`만 쓰므로 계정과 사용량을 쓰지 않습니다. Claude Code를 업데이트한 뒤에 다시 실행하세요.
+
+```sh
+uv run python scripts/check_real_claude.py
+```
+
+이 스크립트는 다섯 가지를 확인합니다. `--settings`로 넣은 훅이 실행되는지, 예약된 상태에서 `UserPromptSubmit`이 프롬프트를 막고 넘기는지, `SIGTERM`으로 종료되는지, `projects/`를 공유하는 다른 설정 디렉터리에서 같은 세션 ID로 resume되는지, 공유하지 않으면 resume이 실패하고 프로세스가 끝나는지입니다. Claude Code 2.1.345에서 모두 통과했습니다.
+
 ## 알려진 한계
 
 - 사용량은 그 계정으로 `autoswitch run`을 돌릴 때만 갱신됩니다. 쉬고 있는 계정을 다른 곳에서 썼다면 `status --refresh`를 실행하기 전까지 숫자가 낮게 보입니다.
@@ -191,7 +199,7 @@ uv run pytest
 - Orca 에이전트 탭처럼 다른 프로그램이 `claude`를 직접 띄우면 감독할 수 없습니다. 그 터미널 안에서 `autoswitch run`을 실행해야 합니다.
 - 관리용 계정 디렉터리의 `settings.json`은 `base_config_dir`의 파일을 가리키는 링크입니다. Claude Code가 이 링크를 일반 파일로 바꿔 쓰면 그 계정의 설정이 따로 놀게 됩니다. `autoswitch`는 실제 파일을 덮어쓰지 않습니다.
 - `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`이 설정되어 있으면 계정을 바꿔도 의미가 없으므로 자동 전환을 끕니다.
-- 전환 흐름 전체는 가짜 `claude`로만 검증했습니다. 실제 대화형 `claude`에서 `--settings` 훅이 실행되는지, 막기 JSON이 프롬프트를 멈추는지, `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG`가 대화상자를 끄는지는 아직 실제 계정으로 확인하지 않았습니다.
+- 로그인한 실제 계정 두 개로 처음부터 끝까지 전환해 보지는 않았습니다. 특히 `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG`가 "This session belongs to another account" 대화상자를 실제로 끄는지는 확인하지 못했습니다. 끄지 못하면 넘긴 프롬프트가 처리되지 않으므로 원래 계정으로 되돌아갑니다.
 - 사용자가 직접 `--settings`를 넘기면 `autoswitch`의 `--settings`와 어떻게 합쳐지는지 확인하지 않았습니다.
 - 넘겨받은 프롬프트가 `-`로 시작하거나 `doctor`처럼 하위 명령 이름과 같으면 재실행할 때 `claude`가 옵션이나 하위 명령으로 읽을 수 있습니다.
 - 대상 계정으로 다른 `claude`가 떠 있으면, 그 프로세스와 `autoswitch`가 대상의 `.claude.json`을 같은 순간에 쓸 때 한쪽 변경이 사라질 수 있습니다. 쓰기 전에 `.claude.json.autoswitch-backup`을 남깁니다.
