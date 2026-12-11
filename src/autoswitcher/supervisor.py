@@ -364,7 +364,7 @@ class Supervisor:
     def on_account_error(self, error: str) -> None:
         r = self.run
         store.set_cooldown(r.account, time.time() + self.cfg.policy.cooldown_seconds, error)
-        if has_bg_shell(self.child.pid):
+        if not r.session_id or has_bg_shell(self.child.pid):
             return
         choice = self.choose(forced_reason=f"{r.account}: {error}")
         if not choice:
@@ -429,6 +429,9 @@ class Supervisor:
 
 
 def run(account: Optional[str], dry_run: bool, argv: list[str]) -> int:
+    if not shutil.which("claude"):
+        print("autoswitch: `claude` is not on PATH.", file=sys.stderr)
+        return 1
     if any(os.environ.get(v) for v in TOKEN_VARS):
         print(f"autoswitch: one of {', '.join(TOKEN_VARS)} is set, so every account would use it; running claude unsupervised.", file=sys.stderr)
         os.execvp("claude", ["claude", *argv])
