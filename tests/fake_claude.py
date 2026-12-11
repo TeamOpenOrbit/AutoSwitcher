@@ -36,7 +36,7 @@ def leave(code):
 def auth(args):
     logged_in = SCEN.get("logged_in", True)
     if args[:1] == ["status"]:
-        print(json.dumps({"loggedIn": logged_in, "subscriptionType": "max" if logged_in else None, "configDirectory": CFG}))
+        print(json.dumps({"loggedIn": logged_in, "email": f"{ACCOUNT}@example.com", "subscriptionType": "max" if logged_in else None, "configDirectory": CFG}))
         sys.exit(0 if logged_in else 1)
     log("auth", args=args)
     sys.exit(0)

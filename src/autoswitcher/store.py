@@ -17,6 +17,10 @@ from autoswitcher.domain import Policy, Usage
 NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
+class ConfigError(ValueError):
+    pass
+
+
 def home() -> Path:
     return Path(os.environ.get("AUTOSWITCH_HOME") or "~/.autoswitcher").expanduser()
 
@@ -77,8 +81,8 @@ class Config:
 
 
 def load_config() -> Config:
-    raw = read_json(home() / "config.json", {})
     try:
+        raw = read_json(home() / "config.json", {})
         accounts = tuple(Account(str(a["name"]), os.path.expanduser(str(a["config_dir"]))) for a in raw.get("accounts", []))
         bad = [a.name for a in accounts if not NAME_RE.match(a.name)]
         if bad:
@@ -97,7 +101,7 @@ def load_config() -> Config:
             base_config_dir=os.path.expanduser(str(raw.get("base_config_dir", defaults.base_config_dir))),
         )
     except (AttributeError, KeyError, TypeError, ValueError) as e:
-        raise ValueError(f"{home() / 'config.json'}: {e}") from None
+        raise ConfigError(f"{home() / 'config.json'}: {e}") from None
 
 
 def save_config(cfg: Config) -> None:

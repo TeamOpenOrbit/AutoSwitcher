@@ -1,0 +1,65 @@
+import json
+import time
+
+from autoswitcher import store
+from autoswitcher.domain import Usage, Window
+
+
+def seed(world):
+    now = int(time.time())
+    world.scenario({"acct-b": {"logged_in": False}})
+    store.write_usage("acct-a", Usage(now - 120, "statusline", Window(50, now + 3600), Window(20, now + 86400)))
+    # acct-b's five-hour window has already reset, so it counts as empty.
+    store.write_usage("acct-b", Usage(now - 7200, "oauth_api", Window(99, now - 10), None))
+    store.set_cooldown("acct-b", now + 600, "rate_limit")
+    return now
+
+
+def test_status_json_reports_each_account_from_stored_state(world):
+    now = seed(world)
+    r = world.cli("status", "--json")
+    assert r.returncode == 0
+    out = json.loads(r.stdout)
+    a, b = out["accounts"]
+    assert (a["account"], a["logged_in"], a["plan"], a["source"]) == ("acct-a", True, "max", "statusline")
+    assert a["five_hour"] == {"used_percentage": 50, "resets_at": now + 3600}
+    assert (b["logged_in"], b["five_hour"]["used_percentage"], b["seven_day"]) == (False, 0, None)
+    assert b["cooldown"]["reason"] == "rate_limit"
+    assert out["next"] == "acct-a"
+
+
+def test_status_table_shows_login_and_next_account_but_no_emails(world):
+    seed(world)
+    r = world.cli("status")
+    assert r.returncode == 0
+    assert "logged out" in r.stdout and "50%" in r.stdout
+    assert "would start on: acct-a" in r.stdout
+    assert "@" not in r.stdout
+
+
+def test_switch_without_a_running_session_fails(world):
+    r = world.cli("switch", "acct-b")
+    assert r.returncode == 1
+    assert "no running" in r.stderr
+
+
+def test_manual_switch_moves_an_idle_session_at_the_next_prompt(world):
+    world.start("--account", "acct-a", "p1")
+    world.wait_log("acct-a", "stop")
+    r = world.cli("switch", "acct-b")
+    assert r.returncode == 0, r.stderr
+    world.wait_armed("acct-b")
+    world.send("p2")
+    world.wait_log("acct-b", "prompt", prompt="p2")
+    world.wait_phases("begin", "commit")
+    assert world.journal()[0]["reason"] == "manual request"
+
+
+def test_add_logs_in_a_new_managed_account_and_links_shared_history(world):
+    world.scenario({"work": {"logged_in": False}})
+    r = world.cli("add", "work")
+    assert r.returncode == 1  # the fake login does not log in
+    assert world.entries("work", "auth", args=["login"])
+    d = store.home() / "accounts" / "work"
+    assert (d / "projects").resolve() == (world.base / "projects").resolve()
+    assert store.load_config().account("work").config_dir == str(d)
