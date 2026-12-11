@@ -150,7 +150,10 @@ def main():
             time.sleep(1)
     run_hooks("SessionStart", source="resume" if resume else "startup")
     log("session_start", session_id=sid)
-    if prompt:
+    if prompt and SCEN.get("fail") == "drop_prompt":
+        # Like claude's "This session belongs to another account, so nothing was sent."
+        log("dropped", prompt=prompt)
+    elif prompt:
         process(prompt)
     while (line := readline()) is not None:
         if line == "/exit":

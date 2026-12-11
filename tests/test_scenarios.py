@@ -72,6 +72,17 @@ def test_s2b_target_never_reports_session_start_so_it_times_out_and_rolls_back(w
     world.wait_phases("begin", "rollback", "rolled_back")
 
 
+def test_s2d_target_starts_but_drops_the_handed_off_prompt_so_it_rolls_back(world):
+    world.scenario({"acct-a": {"turns": [{"rate_limits": limits(92)}, {}]}, "acct-b": {"fail": "drop_prompt"}})
+    world.start("--account", "acct-a", "p1", AUTOSWITCH_HEALTH_TIMEOUT="2")
+    world.wait_armed("acct-b")
+    world.send("p2")
+    world.wait_log("acct-a", "prompt", prompt="p2")
+    assert world.entries("acct-b", "session_start")
+    assert world.entries("acct-b", "dropped", prompt="p2")
+    world.wait_phases("begin", "rollback", "rolled_back")
+
+
 def test_s2c_logged_out_target_is_never_armed(world):
     world.scenario({"acct-a": {"turns": [{"rate_limits": limits(92)}]}, "acct-b": {"logged_in": False}})
     world.start("--account", "acct-a", "p1")
