@@ -325,6 +325,8 @@ class Supervisor:
         cfg_dir = self.cfg.account(target).config_dir
         if not (auth_status(cfg_dir) or {}).get("loggedIn"):
             return False
+        if self.dry_run or (self.run.request or {}).get("dry_run"):
+            return True  # a dry run reports the decision without touching the target's .claude.json
         try:
             mirror_ui_state(self.cfg.account(self.run.account).config_dir, cfg_dir, self.cwd)
         except (OSError, ValueError):

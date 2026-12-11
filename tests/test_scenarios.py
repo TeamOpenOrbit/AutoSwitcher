@@ -1,5 +1,6 @@
 """End-to-end: `autoswitch run` supervising tests/fake_claude.py across two accounts."""
 
+import json
 import time
 
 from autoswitcher import store
@@ -102,6 +103,7 @@ def test_dry_run_records_the_decision_and_never_switches(world):
     world.wait_log("acct-a", "prompt", prompt="p2")
     assert set(world.phases()) == {"dry_run"}
     assert not world.entries("acct-a", "sigterm")
+    assert "projects" not in json.loads((world.dirs["acct-b"] / ".claude.json").read_text())
 
 
 def test_rate_limit_error_switches_at_once_with_the_resume_prompt(world):
