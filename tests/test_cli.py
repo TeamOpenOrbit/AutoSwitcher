@@ -89,3 +89,10 @@ def test_manual_mode_never_switches_on_its_own_but_follows_asw_to(world):
     world.send("p3")
     world.wait_log("acct-b", "prompt", prompt="p3")
     world.wait_phases("begin", "commit")
+
+
+def test_help_follows_the_system_language(world):
+    cases = {"ko_KR.UTF-8": "자동 모드", "zh_CN.UTF-8": "自动模式", "en_US.UTF-8": "Auto mode", "C": "Auto mode"}
+    for lang, marker in cases.items():
+        r = world.cli("help", LANG=lang, LC_ALL="", LC_MESSAGES="")
+        assert marker in r.stdout, lang

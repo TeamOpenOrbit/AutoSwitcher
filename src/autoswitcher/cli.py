@@ -18,19 +18,59 @@ SUBCOMMANDS = ("status", "to", "add", "hook", "statusline")
 HELP_FLAGS = ("help", "-h", "--help")
 
 
-def guide() -> str:
-    try:
-        p = store.load_config().policy
-    except store.ConfigError:
-        p = Policy()
-    return f"""asw: Claude Code 계정을 사용량에 따라 바꿔 가며 같은 세션을 이어 씁니다.
+GUIDES = {
+    "en": """asw: move a Claude Code session between your accounts as their usage fills up.
+
+Once
+  asw add work              Add an account. A sign-in page opens. Once per account
+  asw status                5-hour and 7-day usage, reset times and sign-in of every account
+
+Run (instead of claude)
+  asw                       Auto mode. Moves to another account past {five}% of 5 hours or {seven}% of 7 days
+  asw -m                    Manual mode. Never moves on its own, only on asw to
+  asw -a work               Start on the work account
+  asw --model opus "fix it" Claude options and a prompt go after it unchanged
+
+Move a running session (both modes)
+  !asw to work              Inside the session. From the next prompt on, it runs on work
+  asw to work               From another terminal. With several sessions, add --run PID (SESSIONS column of asw status)
+
+Good to know
+  - Running work is never cut. The move happens at your next prompt, which is sent again on the new account
+  - If the new account can't take the session, you get the original account and session back
+  - asw --dry-run only records whether it would move. Log: {journal}
+  - To use it in place of claude: alias claude='asw'
+""",
+    "zh": """asw：随着用量增长，在你的账号之间移动 Claude Code 会话。
+
+首次
+  asw add work              添加账号。会打开登录页面。每个账号一次
+  asw status                每个账号的 5 小时、7 天用量，重置时间和登录状态
+
+运行（代替 claude）
+  asw                       自动模式。超过 5 小时 {five}% 或 7 天 {seven}% 时移到其他账号
+  asw -m                    手动模式。不会自己移动，只在 asw to 时移动
+  asw -a work               在 work 账号上启动
+  asw --model opus "修复"    Claude 的选项和提示原样写在后面
+
+移动正在运行的会话（两种模式都适用）
+  !asw to work              在会话里。从下一条提示起在 work 上运行
+  asw to work               在另一个终端里。有多个会话时加 --run PID（asw status 的 SESSIONS 列）
+
+须知
+  - 不会切断正在进行的工作。移动发生在你的下一条提示时，该提示会在新账号上重新发送
+  - 新账号接不住会话时，会回到原来的账号和会话
+  - asw --dry-run 只记录是否会移动。日志：{journal}
+  - 要代替 claude 使用：alias claude='asw'
+""",
+    "ko": """asw: Claude Code 계정을 사용량에 따라 바꿔 가며 같은 세션을 이어 씁니다.
 
 처음 한 번
   asw add work              계정 등록. 로그인 창이 열립니다. 계정마다 한 번씩
   asw status                계정별 5시간·7일 사용량, 리셋 시각, 로그인 상태
 
 실행 (claude 대신)
-  asw                       자동 모드. 5시간 {p.five_hour:.0f}% 또는 7일 {p.seven_day:.0f}%를 넘으면 다른 계정으로 옮깁니다
+  asw                       자동 모드. 5시간 {five}% 또는 7일 {seven}%를 넘으면 다른 계정으로 옮깁니다
   asw -m                    수동 모드. 스스로 옮기지 않고 asw to로만 옮깁니다
   asw -a work               work 계정으로 시작
   asw --model opus "질문"    claude 옵션과 프롬프트는 뒤에 그대로 붙입니다
@@ -42,9 +82,21 @@ def guide() -> str:
 알아 둘 것
   - 작업 도중에는 끊지 않습니다. 다음 프롬프트를 보낼 때 옮기고 그 프롬프트를 새 계정에서 다시 보냅니다
   - 새 계정이 세션을 이어받지 못하면 원래 계정과 세션으로 되돌립니다
-  - asw --dry-run은 옮길지 판단만 기록합니다. 기록: {store.home() / "journal.jsonl"}
+  - asw --dry-run은 옮길지 판단만 기록합니다. 기록: {journal}
   - claude 대신 쓰려면: alias claude='asw'
-"""
+""",
+}
+
+
+def guide() -> str:
+    try:
+        p = store.load_config().policy
+    except store.ConfigError:
+        p = Policy()
+    # The first set locale variable wins, as in gettext.
+    loc = next((os.environ[v] for v in ("LC_ALL", "LC_MESSAGES", "LANG") if os.environ.get(v)), "")
+    text = GUIDES.get(loc[:2].lower(), GUIDES["en"])
+    return text.format(five=f"{p.five_hour:.0f}", seven=f"{p.seven_day:.0f}", journal=store.home() / "journal.jsonl")
 
 
 def split_run_args(argv: list[str]) -> tuple[Optional[str], bool, bool, list[str]]:
