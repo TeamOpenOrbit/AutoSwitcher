@@ -3,6 +3,7 @@ import time
 
 from autoswitcher import store
 from autoswitcher.domain import Usage, Window
+from conftest import limits
 
 
 def seed(world):
@@ -37,8 +38,8 @@ def test_status_table_shows_login_and_next_account_but_no_emails(world):
     assert "@" not in r.stdout
 
 
-def test_switch_without_a_running_session_fails(world):
-    r = world.cli("switch", "acct-b")
+def test_to_without_a_running_session_fails(world):
+    r = world.cli("to", "acct-b")
     assert r.returncode == 1
     assert "no running" in r.stderr
 
@@ -46,7 +47,7 @@ def test_switch_without_a_running_session_fails(world):
 def test_manual_switch_moves_an_idle_session_at_the_next_prompt(world):
     world.start("--account", "acct-a", "p1")
     world.wait_log("acct-a", "stop")
-    r = world.cli("switch", "acct-b")
+    r = world.cli("to", "acct-b")
     assert r.returncode == 0, r.stderr
     world.wait_armed("acct-b")
     world.send("p2")
@@ -63,3 +64,28 @@ def test_add_logs_in_a_new_managed_account_and_links_shared_history(world):
     d = store.home() / "accounts" / "work"
     assert (d / "projects").resolve() == (world.base / "projects").resolve()
     assert store.load_config().account("work").config_dir == str(d)
+
+
+def test_help_explains_both_modes_and_moving_a_session(world):
+    for flag in ("help", "-h", "--help"):
+        r = world.cli(flag)
+        assert r.returncode == 0
+        assert "asw -m" in r.stdout and "asw to" in r.stdout and "asw add" in r.stdout
+    assert not world.log()  # help never starts claude
+
+
+def test_manual_mode_never_switches_on_its_own_but_follows_asw_to(world):
+    world.scenario({"acct-a": {"turns": [{"rate_limits": limits(92)}, {}, {}]}})
+    world.start("-m", "-a", "acct-a", "p1")
+    world.wait_log("acct-a", "stop")
+    world.settle()
+    assert world.armed() is None
+    world.send("p2")
+    world.wait_log("acct-a", "prompt", prompt="p2")
+    world.settle()
+    assert world.armed() is None and world.phases() == []
+    assert world.cli("to", "acct-b").returncode == 0
+    world.wait_armed("acct-b")
+    world.send("p3")
+    world.wait_log("acct-b", "prompt", prompt="p3")
+    world.wait_phases("begin", "commit")

@@ -77,7 +77,7 @@ class World:
 
     def start(self, *args, **env):
         self.proc = subprocess.Popen(
-            [sys.executable, "-I", "-m", "autoswitcher", "run", *args],
+            [sys.executable, "-I", "-m", "autoswitcher", *args],
             cwd=self.work,
             env=self.env(**env),
             stdin=subprocess.PIPE,

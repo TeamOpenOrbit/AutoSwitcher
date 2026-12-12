@@ -154,8 +154,8 @@ def settle(path: Optional[str]) -> None:
 
 
 class Supervisor:
-    def __init__(self, cfg: Config, account: str, flags: list[str], prompt: Optional[str], dry_run: bool):
-        self.cfg, self.flags, self.first_prompt, self.dry_run = cfg, flags, prompt, dry_run
+    def __init__(self, cfg: Config, account: str, flags: list[str], prompt: Optional[str], dry_run: bool, manual: bool = False):
+        self.cfg, self.flags, self.first_prompt, self.dry_run, self.manual = cfg, flags, prompt, dry_run, manual
         self.cwd = os.getcwd()
         self.pid = os.getpid()
         self.dir = store.run_dir(self.pid)
@@ -298,7 +298,7 @@ class Supervisor:
             self.fail(f"claude on {r.account} exited with {code}")
             return
         if r.session_id:
-            print(f"autoswitch: resume with: autoswitch run --account {r.account} --resume {r.session_id}", file=sys.stderr)
+            print(f"autoswitch: resume with: asw -a {r.account} --resume {r.session_id}", file=sys.stderr)
         raise Exit(128 - code if code < 0 else code)
 
     def poll_request(self) -> None:
@@ -342,6 +342,8 @@ class Supervisor:
                 return target, "manual request"
             r.request = None
             return None
+        if self.manual:
+            return None  # manual mode moves only on `asw to`
         now = time.time()
         usage = {n: store.read_usage(n) for n in self.cfg.names}
         unavailable: set[str] = set()
@@ -430,7 +432,7 @@ class Supervisor:
             self.published = state
 
 
-def run(account: Optional[str], dry_run: bool, argv: list[str]) -> int:
+def run(account: Optional[str], dry_run: bool, manual: bool, argv: list[str]) -> int:
     if not shutil.which("claude"):
         print("autoswitch: `claude` is not on PATH.", file=sys.stderr)
         return 1
@@ -439,7 +441,7 @@ def run(account: Optional[str], dry_run: bool, argv: list[str]) -> int:
         os.execvp("claude", ["claude", *argv])
     cfg = store.load_config()
     if not cfg.accounts:
-        print("autoswitch: no accounts yet; run `autoswitch add NAME`.", file=sys.stderr)
+        print("autoswitch: no accounts yet; run `asw add NAME` (usage: asw help).", file=sys.stderr)
         return 1
     if account and not cfg.account(account):
         print(f"autoswitch: unknown account {account!r}; known: {', '.join(cfg.names)}", file=sys.stderr)
@@ -447,9 +449,10 @@ def run(account: Optional[str], dry_run: bool, argv: list[str]) -> int:
     flags, prompt, passthrough = claude_args.split(argv)
     name = account or pick_account(cfg, logged_in(cfg), time.time())
     if not name:
-        print("autoswitch: no logged-in account is free; see `autoswitch status`.", file=sys.stderr)
+        print("autoswitch: no logged-in account is free; see `asw status`.", file=sys.stderr)
         return 1
     if passthrough:
         link_shared(cfg, name)
         os.execvpe("claude", ["claude", *argv], {**os.environ, "CLAUDE_CONFIG_DIR": cfg.account(name).config_dir})
-    return Supervisor(cfg, name, flags, prompt, dry_run).main()
+    print(f"autoswitch: {'manual' if manual else 'auto'} mode on {name}", file=sys.stderr)
+    return Supervisor(cfg, name, flags, prompt, dry_run, manual).main()

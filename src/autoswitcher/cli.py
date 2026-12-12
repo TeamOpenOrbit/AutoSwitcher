@@ -12,19 +12,54 @@ from typing import Optional
 
 from autoswitcher import hooks, store, supervisor, usage_api
 from autoswitcher.accounts import auth_status
-from autoswitcher.domain import WINDOWS, Usage
+from autoswitcher.domain import WINDOWS, Policy, Usage
 
-RUN_USAGE = "autoswitch run [--account NAME] [--dry-run] [claude args...]"
+SUBCOMMANDS = ("status", "to", "add", "hook", "statusline")
+HELP_FLAGS = ("help", "-h", "--help")
 
 
-def split_run_args(argv: list[str]) -> tuple[Optional[str], bool, list[str]]:
-    """Our options come first; everything from the first token we don't own goes to claude."""
-    account, dry_run, i = None, False, 0
+def guide() -> str:
+    try:
+        p = store.load_config().policy
+    except store.ConfigError:
+        p = Policy()
+    return f"""asw: Claude Code 계정을 사용량에 따라 바꿔 가며 같은 세션을 이어 씁니다.
+
+처음 한 번
+  asw add work              계정 등록. 로그인 창이 열립니다. 계정마다 한 번씩
+  asw status                계정별 5시간·7일 사용량, 리셋 시각, 로그인 상태
+
+실행 (claude 대신)
+  asw                       자동 모드. 5시간 {p.five_hour:.0f}% 또는 7일 {p.seven_day:.0f}%를 넘으면 다른 계정으로 옮깁니다
+  asw -m                    수동 모드. 스스로 옮기지 않고 asw to로만 옮깁니다
+  asw -a work               work 계정으로 시작
+  asw --model opus "질문"    claude 옵션과 프롬프트는 뒤에 그대로 붙입니다
+
+실행 중인 세션 옮기기 (두 모드 모두)
+  !asw to work              세션 안에서. 다음 프롬프트부터 work 계정
+  asw to work               다른 터미널에서. 세션이 여럿이면 --run PID (asw status의 SESSIONS 열)
+
+알아 둘 것
+  - 작업 도중에는 끊지 않습니다. 다음 프롬프트를 보낼 때 옮기고 그 프롬프트를 새 계정에서 다시 보냅니다
+  - 새 계정이 세션을 이어받지 못하면 원래 계정과 세션으로 되돌립니다
+  - asw --dry-run은 옮길지 판단만 기록합니다. 기록: {store.home() / "journal.jsonl"}
+  - claude 대신 쓰려면: alias claude='asw'
+"""
+
+
+def split_run_args(argv: list[str]) -> tuple[Optional[str], bool, bool, list[str]]:
+    """Our options come first; everything from the first token we don't own (or after `--`) goes to claude."""
+    account, dry_run, manual, i = None, False, False, 0
     while i < len(argv):
         t = argv[i]
+        if t == "--":
+            i += 1
+            break
         if t == "--dry-run":
             dry_run = True
-        elif t == "--account" and i + 1 < len(argv):
+        elif t in ("-m", "--manual"):
+            manual = True
+        elif t in ("-a", "--account") and i + 1 < len(argv):
             account = argv[i + 1]
             i += 1
         elif t.startswith("--account="):
@@ -32,7 +67,7 @@ def split_run_args(argv: list[str]) -> tuple[Optional[str], bool, list[str]]:
         else:
             break
         i += 1
-    return account, dry_run, argv[i:]
+    return account, dry_run, manual, argv[i:]
 
 
 def dur(seconds: float) -> str:
@@ -80,7 +115,7 @@ def status(as_json: bool, refresh: bool) -> int:
         print(json.dumps({"accounts": rows, "next": pick}, indent=1))
         return 0
     if not rows:
-        print("No accounts yet. Add one with: autoswitch add NAME")
+        print("No accounts yet. Add one with: asw add NAME  (usage: asw help)")
         return 0
 
     def window(w):
@@ -103,7 +138,7 @@ def status(as_json: bool, refresh: bool) -> int:
     widths = [max(len(row[i]) for row in table) for i in range(len(table[0]))]
     for row in table:
         print("  ".join(c.ljust(w) for c, w in zip(row, widths)).rstrip())
-    print(f"\nautoswitch run would start on: {pick or 'none (no logged-in account is free)'}")
+    print(f"\nasw would start on: {pick or 'none (no logged-in account is free)'}")
     return 0
 
 
@@ -125,10 +160,10 @@ def switch(name: str, run_pid: Optional[int], dry_run: bool) -> int:
     elif len(runs) == 1:
         target = store.run_dir(next(iter(runs)))
     else:
-        print("autoswitch: no running `autoswitch run` session." if not runs else f"autoswitch: several sessions are running ({', '.join(map(str, runs))}); pass --run PID.", file=sys.stderr)
+        print("autoswitch: no running `asw` session." if not runs else f"autoswitch: several sessions are running ({', '.join(map(str, runs))}); pass --run PID.", file=sys.stderr)
         return 1
     if not (auth_status(acct.config_dir) or {}).get("loggedIn"):
-        print(f"autoswitch: {name} is not logged in; run `autoswitch add {name}`.", file=sys.stderr)
+        print(f"autoswitch: {name} is not logged in; run `asw add {name}`.", file=sys.stderr)
         return 1
     cd = store.cooldown(name, time.time())
     if cd:
@@ -159,24 +194,26 @@ def add(name: str, config_dir: Optional[str]) -> int:
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     try:
-        if argv[:1] == ["run"]:
-            return supervisor.run(*split_run_args(argv[1:]))
-        return dispatch(argv)
+        if argv[:1] and argv[0] in HELP_FLAGS:
+            print(guide(), end="")
+            return 0
+        if argv[:1] and argv[0] in SUBCOMMANDS:
+            return dispatch(argv)
+        return supervisor.run(*split_run_args(argv))
     except store.ConfigError as e:
         print(f"autoswitch: {e}", file=sys.stderr)
         return 1
 
 
 def dispatch(argv: list[str]) -> int:
-    p = argparse.ArgumentParser(prog="autoswitch", description="Rotate Claude Code subscription accounts at safe turn boundaries.")
+    p = argparse.ArgumentParser(prog="asw", description="Rotate Claude Code subscription accounts at safe turn boundaries. See `asw help`.")
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("status", help="show every account's login, usage, cooldown and sessions")
     s.add_argument("--json", action="store_true")
     s.add_argument("--refresh", action="store_true", help="refresh idle accounts from the unofficial usage API")
-    sub.add_parser("run", help="run claude, switching accounts at safe boundaries", usage=RUN_USAGE)
-    w = sub.add_parser("switch", help="move a running session to NAME at its next safe boundary")
+    w = sub.add_parser("to", help="move a running session to NAME at its next safe boundary")
     w.add_argument("name")
-    w.add_argument("--run", type=int, metavar="PID", help="which `autoswitch run` (see status)")
+    w.add_argument("--run", type=int, metavar="PID", help="which `asw` session (see the SESSIONS column of status)")
     w.add_argument("--dry-run", action="store_true")
     a = sub.add_parser("add", help="register an account (logs in when needed)")
     a.add_argument("name")
@@ -187,7 +224,7 @@ def dispatch(argv: list[str]) -> int:
     args = p.parse_args(argv)
     if args.cmd == "status":
         return status(args.json, args.refresh)
-    if args.cmd == "switch":
+    if args.cmd == "to":
         return switch(args.name, args.run, args.dry_run)
     if args.cmd == "add":
         return add(args.name, args.config_dir)

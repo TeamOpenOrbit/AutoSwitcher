@@ -1,4 +1,4 @@
-"""End-to-end: `autoswitch run` supervising tests/fake_claude.py across two accounts."""
+"""End-to-end: `asw` supervising tests/fake_claude.py across two accounts."""
 
 import json
 import time
