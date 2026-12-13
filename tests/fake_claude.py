@@ -15,8 +15,12 @@ import time
 import uuid
 from pathlib import Path
 
-CFG = os.environ.get("CLAUDE_CONFIG_DIR", "")
-ACCOUNT = os.path.basename(CFG.rstrip("/"))
+# Like claude: without CLAUDE_CONFIG_DIR it uses ~/.claude, ~/.claude.json and the plain sign-in.
+# Setting CLAUDE_CONFIG_DIR, even to ~/.claude, switches to a per-path Keychain item that holds no sign-in.
+EXPLICIT = os.environ.get("CLAUDE_CONFIG_DIR")
+CFG = EXPLICIT or os.path.expanduser("~/.claude")
+GLOBAL = Path(CFG) / ".claude.json" if EXPLICIT else Path.home() / ".claude.json"
+ACCOUNT = os.path.basename(CFG.rstrip("/")) if EXPLICIT else "default"
 with open(os.environ["FAKE_CLAUDE_SCENARIO"]) as f:
     SCEN = json.load(f).get(ACCOUNT, {})
 
@@ -34,7 +38,7 @@ def leave(code):
 
 
 def auth(args):
-    logged_in = SCEN.get("logged_in", True)
+    logged_in = SCEN.get("logged_in", True) and not (EXPLICIT and os.path.realpath(EXPLICIT) == os.path.realpath(os.path.expanduser("~/.claude")))
     if args[:1] == ["status"]:
         print(json.dumps({"loggedIn": logged_in, "email": f"{ACCOUNT}@example.com", "subscriptionType": "max" if logged_in else None, "configDirectory": CFG}))
         sys.exit(0 if logged_in else 1)
@@ -92,7 +96,7 @@ def main():
         log("new_session", session_id=sid)
 
     try:
-        projects = json.loads((Path(CFG) / ".claude.json").read_text()).get("projects", {})
+        projects = json.loads(GLOBAL.read_text()).get("projects", {})
     except (OSError, ValueError):
         projects = {}
     if not any(v.get("hasTrustDialogAccepted") for k, v in projects.items() if Path(cwd).is_relative_to(k)):

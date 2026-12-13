@@ -96,3 +96,20 @@ def test_help_follows_the_system_language(world):
     for lang, marker in cases.items():
         r = world.cli("help", LANG=lang, LC_ALL="", LC_MESSAGES="")
         assert marker in r.stdout, lang
+
+
+def test_the_plain_claude_sign_in_can_be_an_account(world):
+    # Its .claude.json is ~/.claude.json, so trust has to be carried in and out of that file.
+    assert world.cli("add", "main", "--config-dir", "~/.claude").returncode == 0
+    world.start("-a", "acct-a", "p1")
+    world.wait_log("acct-a", "stop")
+    assert world.cli("to", "main").returncode == 0
+    world.wait_armed("main")
+    world.send("p2")
+    world.wait_log("default", "prompt", prompt="p2")
+    world.wait_phases("begin", "commit")
+    assert world.cli("to", "acct-b").returncode == 0
+    world.wait_armed("acct-b")
+    world.send("p3")
+    world.wait_log("acct-b", "prompt", prompt="p3")
+    world.wait_phases("begin", "commit", "begin", "commit")

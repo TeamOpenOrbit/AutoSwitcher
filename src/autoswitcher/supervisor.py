@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Optional
 
 from autoswitcher import claude_args, store
-from autoswitcher.accounts import auth_status, ensure_links, mirror_ui_state
+from autoswitcher.accounts import auth_status, claude_env, ensure_links, is_default, mirror_ui_state
 from autoswitcher.domain import Stay, decide, pick_initial
 from autoswitcher.store import Config, read_json
 
@@ -194,9 +194,8 @@ class Supervisor:
         if diverged and r.gen == 1:
             print(f"autoswitch: {account} keeps its own {', '.join(diverged)} instead of the shared one in {self.cfg.base_config_dir}", file=sys.stderr)
         cfg_dir = self.cfg.account(account).config_dir
-        env = {k: v for k, v in os.environ.items() if k != "AUTOSWITCH_ORIG_STATUSLINE"}
+        env = claude_env(cfg_dir, {k: v for k, v in os.environ.items() if k != "AUTOSWITCH_ORIG_STATUSLINE"})
         env.update(
-            CLAUDE_CONFIG_DIR=cfg_dir,
             AUTOSWITCH_RUN_DIR=str(self.dir),
             AUTOSWITCH_ACCOUNT=account,
             AUTOSWITCH_GEN=str(r.gen),
@@ -409,7 +408,9 @@ class Supervisor:
             self.relaunch(s.origin, Phase.ROLLBACK)
             return
         self.journal("rollback_failed", s, why)
-        print(f"autoswitch: could not bring the session back on {s.origin} ({why}). Resume it with:\n  CLAUDE_CONFIG_DIR={shlex.quote(self.cfg.account(s.origin).config_dir)} claude --resume {r.session_id}", file=sys.stderr)
+        d = self.cfg.account(s.origin).config_dir
+        env = "env -u CLAUDE_CONFIG_DIR" if is_default(d) else f"CLAUDE_CONFIG_DIR={shlex.quote(d)}"
+        print(f"autoswitch: could not bring the session back on {s.origin} ({why}). Resume it with:\n  {env} claude --resume {r.session_id}", file=sys.stderr)
         raise Exit(1)
 
     # -- published state -------------------------------------------------
@@ -453,6 +454,6 @@ def run(account: Optional[str], dry_run: bool, manual: bool, argv: list[str]) ->
         return 1
     if passthrough:
         link_shared(cfg, name)
-        os.execvpe("claude", ["claude", *argv], {**os.environ, "CLAUDE_CONFIG_DIR": cfg.account(name).config_dir})
+        os.execvpe("claude", ["claude", *argv], claude_env(cfg.account(name).config_dir))
     print(f"autoswitch: {'manual' if manual else 'auto'} mode on {name}", file=sys.stderr)
     return Supervisor(cfg, name, flags, prompt, dry_run, manual).main()

@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Optional
 
 from autoswitcher import hooks, store, supervisor, usage_api
-from autoswitcher.accounts import auth_status
+from autoswitcher.accounts import auth_status, claude_env
 from autoswitcher.domain import WINDOWS, Policy, Usage
 
 SUBCOMMANDS = ("status", "to", "add", "hook", "statusline")
@@ -237,7 +237,7 @@ def add(name: str, config_dir: Optional[str]) -> int:
     store.save_config(cfg)
     supervisor.link_shared(cfg, name)
     if not (auth_status(d) or {}).get("loggedIn"):
-        subprocess.run(["claude", "auth", "login"], env={**os.environ, "CLAUDE_CONFIG_DIR": d})
+        subprocess.run(["claude", "auth", "login"], env=claude_env(d))
     st = auth_status(d) or {}
     print(f"autoswitch: {name} uses {d} ({(st.get('subscriptionType') or 'logged in') if st.get('loggedIn') else 'not logged in'}).")
     return 0 if st.get("loggedIn") else 1

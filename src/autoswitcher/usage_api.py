@@ -19,12 +19,15 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional, Union
 
+from autoswitcher.accounts import is_default
 from autoswitcher.domain import WINDOWS, Usage, Window
 
 URL = "https://api.anthropic.com/api/oauth/usage"
 
 
 def keychain_service(config_dir: str) -> str:
+    if is_default(config_dir):
+        return "Claude Code-credentials"  # the plain `claude` sign-in, see accounts.claude_env
     digest = hashlib.sha256(unicodedata.normalize("NFC", config_dir).encode()).hexdigest()
     return f"Claude Code-credentials-{digest[:8]}"
 

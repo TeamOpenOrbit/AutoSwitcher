@@ -1,4 +1,6 @@
 import json
+import os
+import re
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -56,3 +58,8 @@ def test_expired_token_is_reported_and_never_sent(server, monkeypatch):
     stub_token(monkeypatch, -1)
     assert usage_api.fetch("/cfg/a") == "token expired"
     assert server == []
+
+
+def test_the_plain_sign_in_has_the_unsuffixed_keychain_item(tmp_path):
+    assert usage_api.keychain_service(os.path.expanduser("~/.claude")) == "Claude Code-credentials"
+    assert re.fullmatch(r"Claude Code-credentials-[0-9a-f]{8}", usage_api.keychain_service(str(tmp_path)))

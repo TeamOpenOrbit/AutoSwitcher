@@ -39,12 +39,35 @@ def ensure_links(config_dir: str, base: str) -> list[str]:
     return diverged
 
 
+def is_default(config_dir: str) -> bool:
+    return os.path.realpath(config_dir) == os.path.realpath(os.path.expanduser("~/.claude"))
+
+
+def claude_env(config_dir: str, env: Optional[dict] = None) -> dict:
+    """Environment that runs claude on this config dir.
+
+    The plain `claude` sign-in is read only when CLAUDE_CONFIG_DIR is unset: setting it, even to
+    ~/.claude, makes claude look in a per-path Keychain item and report "not logged in".
+    """
+    env = dict(os.environ if env is None else env)
+    if is_default(config_dir):
+        env.pop("CLAUDE_CONFIG_DIR", None)
+    else:
+        env["CLAUDE_CONFIG_DIR"] = config_dir
+    return env
+
+
+def global_config(config_dir: str) -> Path:
+    """The .claude.json that holds this config dir's sign-in, trust and onboarding."""
+    return Path.home() / ".claude.json" if is_default(config_dir) else Path(config_dir) / ".claude.json"
+
+
 def auth_status(config_dir: str) -> Optional[dict]:
     """`claude auth status --json` for that dir: {"loggedIn", "subscriptionType", ...}, or None if it can't run."""
     try:
         r = subprocess.run(
             ["claude", "auth", "status", "--json"],
-            env={**os.environ, "CLAUDE_CONFIG_DIR": config_dir},
+            env=claude_env(config_dir),
             capture_output=True,
             text=True,
             timeout=15,
@@ -62,10 +85,10 @@ def mirror_ui_state(src_cfg: str, dst_cfg: str, cwd: str) -> bool:
     could never prove itself. Raises ValueError rather than rewrite a file it can't parse.
     """
     try:
-        src = read_json(Path(src_cfg) / ".claude.json", {})
+        src = read_json(global_config(src_cfg), {})
     except ValueError:
         src = {}
-    path = Path(dst_cfg) / ".claude.json"
+    path = global_config(dst_cfg)
     dst = read_json(path, {})
     if not isinstance(dst, dict) or not isinstance(dst.get("projects", {}), dict):
         raise ValueError(f"{path}: unexpected shape")
@@ -82,6 +105,6 @@ def mirror_ui_state(src_cfg: str, dst_cfg: str, cwd: str) -> bool:
             changed = True
     if changed:
         if path.exists():
-            shutil.copy2(path, path.with_name(".claude.json.autoswitch-backup"))
+            shutil.copy2(path, path.with_name(path.name + ".autoswitch-backup"))
         atomic_write_json(path, dst)
     return changed
