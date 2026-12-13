@@ -23,6 +23,8 @@ What is new is the safe boundary and the rollback. None of the three checks `bac
 
 Each account has its own `CLAUDE_CONFIG_DIR`. Claude Code's [environment variable reference](https://code.claude.com/docs/en/env-vars) describes this as the way to run several accounts side by side. Each dir gets its own Keychain item, so a switch writes no credentials at all. Other sessions are unaffected, refresh tokens never race, and there is no credential state to roll back.
 
+The plain `claude` sign-in is the exception. Claude Code reads it from the unsuffixed Keychain item `Claude Code-credentials` and from `~/.claude.json` only while `CLAUDE_CONFIG_DIR` is unset. With the variable set to `~/.claude`, it looks for a suffixed item and reports "not logged in" (checked on 2.1.346). So an account whose config dir is `~/.claude` runs with the variable unset, and its trust and onboarding are read from and written to `~/.claude.json`.
+
 The obstacle is session history. Changing `CLAUDE_CONFIG_DIR` splits history into `<config>/projects/`, and `--resume <id>` can't find a session under another account. So the dirs that `asw add` makes link `projects/`, `history.jsonl`, `todos/`, `file-history/` and similar entries into `base_config_dir` (default `~/.claude`). Every account reads and writes the same transcripts, so any account resumes the same session ID. Orca solves the same problem the same way: each of its account profiles links `projects/` to `~/.claude/projects`.
 
 `.claude.json` stays per account because it holds `oauthAccount`. Right before a switch, the folder trust (`hasTrustDialogAccepted`) and the onboarding flag that the current account already has are copied into the target account. Without them the target would show the trust dialog, run no hooks, and the switch would count as failed. The file is backed up first and written to a temp file that is then renamed into place.
@@ -45,7 +47,7 @@ The Stop hook alone can't prove the turn is over. Another plugin's Stop hook can
 
 Background work is checked with [`background_tasks` in the Stop input](https://code.claude.com/docs/en/hooks#stop-input). A non-empty array means a shell, subagent, monitor or similar task is still running, so no switch is planned. A missing field can't prove anything, so no switch is planned either. The `StopFailure` input has no such field, so there `ps` is used to look for a shell that the Bash tool started under `claude`.
 
-Resuming a session that another account started makes Claude Code block the first message with "This session belongs to another account". The supervisor sets `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` for its `claude`. The variable is not in the official docs; it was found in the 2.1.345 binary. If it stops working, the prompt that was handed over is not accepted, and the switch is rolled back.
+Resuming a session that another account started makes Claude Code block the first message with "This session belongs to another account". The supervisor sets `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` for its `claude`. The variable is not in the official docs; it was found in the 2.1.345 binary. A test with two signed-in accounts on 2.1.346 showed what it changes: without it, the dialog blocks the handed-over prompt and no `UserPromptSubmit` runs. If a later version drops it, the prompt is not accepted, and the switch is rolled back.
 
 Manual mode (`asw -m`) runs the same machinery but plans a switch only for an `asw to` request.
 
@@ -95,6 +97,7 @@ uv run pytest
 - `asw to` moves an idle session at the next prompt.
 - Manual mode never moves on its own, even over the threshold, but follows `asw to`.
 - `--dry-run` only records the decision and leaves the target's `.claude.json` alone.
+- The plain `claude` sign-in in `~/.claude` works as an account: it runs without `CLAUDE_CONFIG_DIR`, and trust moves in and out of `~/.claude.json`.
 
 `scripts/check_real_claude.py` checks the real `claude` binary with throwaway, signed-out config dirs, so it uses no account and no usage:
 
@@ -102,7 +105,15 @@ uv run pytest
 uv run python scripts/check_real_claude.py
 ```
 
-It checks that hooks passed with `--settings` run, that `UserPromptSubmit` blocks and hands over a prompt when a switch is planned, that SIGTERM ends `claude`, that another config dir sharing `projects/` resumes the same session ID, and that without the shared `projects/` the resume fails and `claude` exits. All five pass on Claude Code 2.1.345.
+It checks that hooks passed with `--settings` run, that `UserPromptSubmit` blocks and hands over a prompt when a switch is planned, that SIGTERM ends `claude`, that another config dir sharing `projects/` resumes the same session ID, and that without the shared `projects/` the resume fails and `claude` exits. All five pass on Claude Code 2.1.346.
+
+`scripts/e2e_two_accounts.py` makes two real moves with two signed-in accounts. It spends four short haiku turns:
+
+```bash
+uv run python scripts/e2e_two_accounts.py ~/.claude /path/to/other-config
+```
+
+First, a turn on the first account, `asw to b`, and the next prompt runs on the second account in the same session. Then the same again through a `claude` shim that drops `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG`: the dialog appears, and the session returns to the first account with the same prompt. Both pass on Claude Code 2.1.346, with the plain `claude` sign-in as the first account.
 
 ## Known limits
 
@@ -112,7 +123,7 @@ It checks that hooks passed with `--settings` run, that `UserPromptSubmit` block
 - When another program starts `claude` itself, as Orca agent tabs do, `asw` can't supervise it.
 - `settings.json` in a dir made by `asw add` is a link to the one in `base_config_dir`. If Claude Code replaces the link with a regular file, that account's settings drift apart. `asw` never overwrites a real file.
 - With `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` set, every account would use that token, so `asw` runs `claude` without supervision.
-- A full switch between two signed-in accounts has not been tried yet. In particular, whether `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG` really turns off the "This session belongs to another account" dialog is unchecked. If it doesn't, the prompt is not accepted and the switch rolls back.
+- A move at `idle_prompt` and a move right after a `rate_limit` error were not tried with real accounts, because that needs a real limit to run out. The fake `claude` covers both.
 - How Claude Code merges a `--settings` that you pass yourself with the one from `asw` is unchecked.
 - A handed-over prompt that starts with `-` or equals a subcommand name such as `doctor` may be read by `claude` as an option or a subcommand when it relaunches.
 - If another `claude` runs on the target account, its write to the target's `.claude.json` and ours can collide, and one change can be lost. `.claude.json.autoswitch-backup` is kept before every write.

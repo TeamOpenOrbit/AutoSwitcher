@@ -48,9 +48,10 @@ asw add spare
 
 `add`를 실행할 때마다 그 계정의 브라우저 로그인 창이 열립니다. 매번 다른 계정으로 로그인하세요. 브라우저가 이미 claude.ai에 로그인되어 있으면 시크릿 창을 쓰는 편이 쉽습니다. Claude Code 안에서 `/logout`으로 계정을 바꾸지 마세요. 저장된 refresh token이 폐기될 수 있습니다.
 
-이미 로그인된 설정 디렉터리는 그대로 등록할 수 있습니다.
+그냥 `claude`로 로그인해 쓰던 계정은 `~/.claude`로 등록합니다. 이미 로그인된 다른 설정 디렉터리도 같은 방법으로 등록합니다.
 
 ```bash
+asw add main --config-dir ~/.claude
 asw add work --config-dir /path/to/claude-config
 ```
 
@@ -128,7 +129,7 @@ asw -- status               # asw 명령과 이름이 같은 단어를 claude �
 
 ## 동작 방식
 
-- 계정마다 `CLAUDE_CONFIG_DIR`을 따로 둡니다. Claude Code 문서가 여러 계정을 나란히 쓰는 방법으로 안내하는 방식입니다. 계정마다 로그인이 따로 있으므로 전환할 때 자격증명을 쓰지 않고, 다른 세션도 건드리지 않습니다.
+- 계정마다 `CLAUDE_CONFIG_DIR`을 따로 둡니다. Claude Code 문서가 여러 계정을 나란히 쓰는 방법으로 안내하는 방식입니다. 계정마다 로그인이 따로 있으므로 전환할 때 자격증명을 쓰지 않고, 다른 세션도 건드리지 않습니다. `~/.claude`의 기본 로그인은 `CLAUDE_CONFIG_DIR` 없이 실행합니다. Claude Code가 이 변수가 없을 때만 기본 로그인을 읽기 때문입니다.
 - 세션 기록은 공유합니다. 각 계정 디렉터리의 `projects/`, `history.jsonl`, `todos/` 같은 항목은 `~/.claude`를 가리키는 심볼릭 링크라서, 어느 계정에서든 `claude --resume <id>`가 같은 transcript를 찾습니다.
 - 사용량은 Claude Code가 statusline에 보내는 `rate_limits` 필드에서 읽습니다. 쓰던 statusline은 그대로 실행되고 똑같이 보입니다. 쉬고 있는 계정의 창은 리셋 시각이 지나면 0%로 봅니다.
 - 훅과 statusline은 `claude --settings`로 그 실행에만 넣습니다.
@@ -178,6 +179,14 @@ uv run python scripts/check_real_claude.py
 
 로그인하지 않은 임시 설정 디렉터리로 실제 `claude`를 실행하므로 계정과 사용량을 쓰지 않습니다. `asw`가 기대는 Claude Code 동작 다섯 가지를 확인합니다. Claude Code를 업데이트한 뒤 다시 실행하세요.
 
+내 계정 두 개로 실제 전환을 해 보려면 다음을 실행합니다.
+
+```bash
+uv run python scripts/e2e_two_accounts.py ~/.claude /path/to/other-config
+```
+
+첫 번째 계정의 세션을 두 번째 계정으로 옮기고, 이어서 전환이 실패하게 만든 뒤 세션이 돌아오는지 확인합니다. haiku로 짧은 턴 네 번만큼 사용량을 씁니다.
+
 ## 문서
 
 - [docs/design.ko.md](docs/design.ko.md)는 계정마다 설정 디렉터리를 따로 두는 이유, 전환이 Stop 훅이 아니라 다음 프롬프트에서 일어나는 이유, 실패한 전환을 되돌리는 방법, claude-swap·cux·ccdaddy에서 가져온 것, 알려진 한계를 설명합니다. `asw`가 왜 세션을 옮겼는지, 또는 왜 옮기지 않았는지 알고 싶을 때 읽으세요.
@@ -197,7 +206,7 @@ rm -rf ~/.autoswitcher
 
 - macOS 또는 Linux
 - Python 3.10 이상과 [uv](https://docs.astral.sh/uv/)
-- Stop 훅 입력에 `background_tasks`가 있는 Claude Code (2.1.345에서 확인)
+- Stop 훅 입력에 `background_tasks`가 있는 Claude Code (2.1.346에서 확인)
 
 ## 기여
 

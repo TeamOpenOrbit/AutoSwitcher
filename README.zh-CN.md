@@ -48,9 +48,10 @@ asw add spare
 
 每次 `add` 都会为该账号打开浏览器登录页。每次请登录不同的账号。如果浏览器已经登录了 claude.ai，用隐私窗口更方便。不要在 Claude Code 里用 `/logout` 切换账号，它可能会吊销已保存的 refresh token。
 
-已经登录过的配置目录可以直接注册：
+要使用直接运行 `claude` 时登录的账号，注册 `~/.claude`。其他已经登录过的配置目录也用同样的方式注册：
 
 ```bash
+asw add main --config-dir ~/.claude
 asw add work --config-dir /path/to/claude-config
 ```
 
@@ -128,7 +129,7 @@ asw -- status               # 把与 asw 命令同名的词作为提示发给 cl
 
 ## 工作原理
 
-- 每个账号有自己的 `CLAUDE_CONFIG_DIR`，这是 Claude Code 文档里介绍的多账号并用方式。每个账号各自登录，所以切换时不写任何凭据，也不影响其他正在运行的会话。
+- 每个账号有自己的 `CLAUDE_CONFIG_DIR`，这是 Claude Code 文档里介绍的多账号并用方式。每个账号各自登录，所以切换时不写任何凭据，也不影响其他正在运行的会话。`~/.claude` 中的默认登录在不设置 `CLAUDE_CONFIG_DIR` 的情况下运行，因为 Claude Code 只在这时读取它。
 - 会话记录是共享的。每个账号目录里的 `projects/`、`history.jsonl`、`todos/` 等条目都是指向 `~/.claude` 的符号链接，所以在任何账号下，`claude --resume <id>` 都能找到同一份 transcript。
 - 用量来自 Claude Code 发给状态栏的 `rate_limits` 字段。你原来的状态栏照常运行，显示也不变。空闲账号的窗口在重置时间过后按 0% 计算。
 - hooks 和状态栏通过 `claude --settings` 只注入到这一次运行。
@@ -178,6 +179,14 @@ uv run python scripts/check_real_claude.py
 
 它用未登录的临时配置目录运行真实的 `claude`，所以不使用任何账号，也不消耗用量。它检查 `asw` 依赖的五项 Claude Code 行为。更新 Claude Code 后请再运行一次。
 
+要用你自己的两个账号试一次真实的移动：
+
+```bash
+uv run python scripts/e2e_two_accounts.py ~/.claude /path/to/other-config
+```
+
+它把会话从第一个账号移到第二个账号，然后让一次移动失败，并检查会话是否回到原处。这会消耗四次简短的 haiku 轮次。
+
 ## 文档
 
 - [docs/design.zh-CN.md](docs/design.zh-CN.md) 说明为什么每个账号用单独的配置目录、为什么移动发生在下一条提示而不是 Stop hook、失败的移动如何回滚、从 claude-swap、cux 和 ccdaddy 借鉴了什么，以及已知的限制。想知道 `asw` 为什么移动或没有移动会话时，请读它。
@@ -197,7 +206,7 @@ rm -rf ~/.autoswitcher
 
 - macOS 或 Linux
 - Python 3.10 及以上，以及 [uv](https://docs.astral.sh/uv/)
-- Stop hook 输入中带有 `background_tasks` 的 Claude Code（在 2.1.345 上验证）
+- Stop hook 输入中带有 `background_tasks` 的 Claude Code（在 2.1.346 上验证）
 
 ## 参与贡献
 

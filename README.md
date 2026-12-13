@@ -48,9 +48,10 @@ asw add spare
 
 Each `add` opens a browser sign-in for that account. Sign in to a different account each time. A private window helps when the browser is already signed in to claude.ai. Do not change accounts with `/logout` inside Claude Code, because it can revoke the stored refresh token.
 
-A config dir that is already signed in can be registered as it is:
+To use the account that plain `claude` is signed in to, register `~/.claude`. Any other config dir that is already signed in works the same way:
 
 ```bash
+asw add main --config-dir ~/.claude
 asw add work --config-dir /path/to/claude-config
 ```
 
@@ -128,7 +129,7 @@ asw -- status               # Send a word that is also an asw command to claude 
 
 ## How it works
 
-- Each account is its own `CLAUDE_CONFIG_DIR`, the multi-account setup that Claude Code's docs describe. Each has its own sign-in, so a move writes no credentials and leaves other running sessions alone.
+- Each account is its own `CLAUDE_CONFIG_DIR`, the multi-account setup that Claude Code's docs describe. Each has its own sign-in, so a move writes no credentials and leaves other running sessions alone. The plain `claude` sign-in in `~/.claude` runs with `CLAUDE_CONFIG_DIR` unset, because Claude Code reads it only then.
 - Session history is shared. `projects/`, `history.jsonl`, `todos/` and similar entries in each account dir are symlinks into `~/.claude`, so `claude --resume <id>` finds the same transcript under any account.
 - Usage comes from the `rate_limits` field that Claude Code sends to the status line. Your own status line still runs and looks the same. An idle account's window counts as empty once its reset time has passed.
 - Hooks and the status line are passed with `claude --settings` for that run only.
@@ -178,6 +179,14 @@ uv run python scripts/check_real_claude.py
 
 It runs the real `claude` with throwaway, signed-out config dirs, so it uses no account and no usage. It checks the five Claude Code behaviors that `asw` depends on. Run it again after you update Claude Code.
 
+To try a real move between two of your accounts:
+
+```bash
+uv run python scripts/e2e_two_accounts.py ~/.claude /path/to/other-config
+```
+
+It moves a session from the first account to the second, then makes a move fail and checks that the session comes back. This spends four short haiku turns.
+
 ## Documentation
 
 - [docs/design.md](docs/design.md) explains why accounts are separate config dirs, why a move waits for the next prompt instead of happening at the Stop hook, how a failed move is rolled back, what was taken from claude-swap, cux and ccdaddy, and the known limits. Read it to find out why `asw` did or didn't move a session.
@@ -197,7 +206,7 @@ Your sessions stay in `~/.claude/projects`. On macOS, the sign-ins of the accoun
 
 - macOS or Linux
 - Python 3.10+ and [uv](https://docs.astral.sh/uv/)
-- Claude Code with `background_tasks` in the Stop hook input (tested on 2.1.345)
+- Claude Code with `background_tasks` in the Stop hook input (tested on 2.1.346)
 
 ## Contributing
 

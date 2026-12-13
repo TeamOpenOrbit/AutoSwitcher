@@ -23,6 +23,8 @@
 
 每个账号有自己的 `CLAUDE_CONFIG_DIR`。Claude Code 的[环境变量参考](https://code.claude.com/docs/en/env-vars)把它介绍为并排使用多个账号的方式。每个目录有自己的钥匙串条目，所以切换时完全不写凭据。其他会话不受影响，refresh token 不会互相竞争，也没有需要回滚的凭据状态。
 
+直接运行 `claude` 时的默认登录是个例外。只有在没有设置 `CLAUDE_CONFIG_DIR` 时，Claude Code 才会从不带后缀的钥匙串条目 `Claude Code-credentials` 和 `~/.claude.json` 读取它。把这个变量设为 `~/.claude` 时，它会去找带后缀的条目，并报告“未登录”（在 2.1.346 上核对过）。所以配置目录为 `~/.claude` 的账号在不设置该变量的情况下运行，它的信任和引导状态从 `~/.claude.json` 读取并写回那里。
+
 难点是会话记录。改变 `CLAUDE_CONFIG_DIR` 会把记录分散到各自的 `<config>/projects/`，在另一个账号下 `--resume <id>` 就找不到会话。所以 `asw add` 创建的目录会把 `projects/`、`history.jsonl`、`todos/`、`file-history/` 等条目链接到 `base_config_dir`（默认 `~/.claude`）。所有账号读写同一批 transcript，因此任何账号都能恢复同一个会话 ID。Orca 也用同样的办法解决同一个问题：它的每个账号配置都把 `projects/` 链接到 `~/.claude/projects`。
 
 `.claude.json` 按账号分开，因为里面有 `oauthAccount`。切换之前，会把当前账号已经接受的文件夹信任（`hasTrustDialogAccepted`）和引导完成标记复制到目标账号。没有它们，目标账号会弹出信任对话框、不运行 hooks，这次切换就会被判为失败。写入前先备份，先写临时文件再重命名到位。
@@ -45,7 +47,7 @@ ccdaddy 用 `CLAUDE_SECURESTORAGE_CONFIG_DIR` 只拆分凭据存储。这个变�
 
 后台工作通过 [Stop 输入中的 `background_tasks`](https://code.claude.com/docs/en/hooks#stop-input) 检查。数组非空表示还有 shell、subagent、monitor 之类的任务在运行，此时不计划切换。字段缺失时无法证明任何事，同样不计划切换。`StopFailure` 的输入没有这个字段，所以那时用 `ps` 查看 `claude` 下面是否还有 Bash 工具启动的 shell。
 
-恢复由另一个账号开始的会话时，Claude Code 会用 "This session belongs to another account" 拦下第一条消息。监管进程会给它启动的 `claude` 设置 `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1`。这个变量不在官方文档里，是在 2.1.345 的程序中找到的。如果它失效，转交的提示不会被接受，这次切换会被回滚。
+恢复由另一个账号开始的会话时，Claude Code 会用 "This session belongs to another account" 拦下第一条消息。监管进程会给它启动的 `claude` 设置 `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1`。这个变量不在官方文档里，是在 2.1.345 的程序中找到的。在 2.1.346 上用两个已登录账号测试的结果是：没有它，对话框会拦下转交的提示，`UserPromptSubmit` 也不会运行。如果以后的版本去掉了它，提示不会被接受，这次切换会被回滚。
 
 手动模式（`asw -m`）使用同一套机制，但只在有 `asw to` 请求时才计划切换。
 
@@ -95,6 +97,7 @@ uv run pytest
 - `asw to` 会在下一条提示时移动空闲的会话。
 - 手动模式即使超过阈值也不会自己移动，但会跟随 `asw to`。
 - `--dry-run` 只记录决定，不碰目标账号的 `.claude.json`。
+- `~/.claude` 中的默认登录也能作为账号使用：它在不设置 `CLAUDE_CONFIG_DIR` 的情况下运行，信任状态写入并读取自 `~/.claude.json`。
 
 `scripts/check_real_claude.py` 用未登录的临时配置目录检查真实的 `claude` 程序，不使用账号，也不消耗用量：
 
@@ -102,7 +105,15 @@ uv run pytest
 uv run python scripts/check_real_claude.py
 ```
 
-它检查：通过 `--settings` 传入的 hooks 会运行；计划切换时 `UserPromptSubmit` 会拦下并转交提示；SIGTERM 能结束 `claude`；共享 `projects/` 的另一个配置目录能恢复同一个会话 ID；不共享 `projects/` 时恢复失败且 `claude` 退出。五项在 Claude Code 2.1.345 上全部通过。
+它检查：通过 `--settings` 传入的 hooks 会运行；计划切换时 `UserPromptSubmit` 会拦下并转交提示；SIGTERM 能结束 `claude`；共享 `projects/` 的另一个配置目录能恢复同一个会话 ID；不共享 `projects/` 时恢复失败且 `claude` 退出。五项在 Claude Code 2.1.346 上全部通过。
+
+`scripts/e2e_two_accounts.py` 用两个已登录的账号做两次真实的移动，会消耗四次简短的 haiku 轮次：
+
+```bash
+uv run python scripts/e2e_two_accounts.py ~/.claude /path/to/other-config
+```
+
+第一次：在第一个账号上进行一轮，执行 `asw to b`，下一条提示在同一个会话里于第二个账号上运行。第二次：通过一个去掉 `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG` 的 `claude` 替身再做一遍，这时对话框出现，会话带着同一条提示回到第一个账号。以 `~/.claude` 的默认登录作为第一个账号，两项在 Claude Code 2.1.346 上都通过了。
 
 ## 已知限制
 
@@ -112,7 +123,7 @@ uv run python scripts/check_real_claude.py
 - 当别的程序自己启动 `claude` 时（例如 Orca 的 agent 标签页），`asw` 无法监管。
 - `asw add` 创建的目录里的 `settings.json` 是指向 `base_config_dir` 中那个文件的链接。如果 Claude Code 把链接替换成普通文件，该账号的设置就会和其他账号分开。`asw` 从不覆盖真实文件。
 - 设置了 `CLAUDE_CODE_OAUTH_TOKEN`、`ANTHROPIC_API_KEY` 或 `ANTHROPIC_AUTH_TOKEN` 时，每个账号都会用那个令牌，所以 `asw` 会不加监管地运行 `claude`。
-- 还没有在两个已登录的真实账号之间完整地切换过。尤其是 `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG` 是否真的能关闭 "This session belongs to another account" 对话框，尚未验证。如果不能，提示不会被接受，切换会回滚。
+- 在 `idle_prompt` 时的移动，以及 `rate_limit` 错误之后立即进行的移动，没有用真实账号试过，因为那需要真的用完额度。这两种情况都由假的 `claude` 覆盖。
 - 你自己传入的 `--settings` 与 `asw` 的 `--settings` 如何合并，尚未验证。
 - 如果转交的提示以 `-` 开头，或与 `doctor` 这类子命令同名，重新启动时 `claude` 可能把它当成选项或子命令。
 - 如果目标账号上还运行着另一个 `claude`，它和 `asw` 同时写目标的 `.claude.json` 时，可能丢失其中一方的改动。每次写入前都会保留 `.claude.json.autoswitch-backup`。
