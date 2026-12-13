@@ -29,7 +29,8 @@ COMMANDS = {
     "install", "logs", "mcp", "plugin", "plugins", "purge", "respawn", "rm", "setup-token",
     "stop", "kill", "ultrareview", "update", "upgrade",
 }
-PRINT = {"-p", "--print"}
+# claude answers these and exits, so there is no session to supervise.
+ONE_SHOT = {"-p", "--print", "-v", "--version", "-h", "--help"}
 # A relaunch resumes the tracked session itself, so these would pick a different one.
 SESSION_PICKERS = {"-c", "--continue", "-r", "--resume", "--session-id", "--fork-session", "--from-pr"}
 
@@ -62,7 +63,7 @@ def _scan(argv: list[str]) -> Iterator[tuple[Optional[str], list[str]]]:
 
 
 def split(argv: list[str]) -> tuple[list[str], Optional[str], bool]:
-    """(flags, prompt, passthrough). passthrough: -p or a subcommand, so nothing to supervise."""
+    """(flags, prompt, passthrough). passthrough: -p, --version, --help or a subcommand, so nothing to supervise."""
     flags: list[str] = []
     prompt = None
     passthrough = False
@@ -73,7 +74,7 @@ def split(argv: list[str]) -> tuple[list[str], Optional[str], bool]:
             else:
                 prompt = toks[0]
             continue
-        passthrough = passthrough or name in PRINT
+        passthrough = passthrough or name in ONE_SHOT
         flags += toks
     return flags, prompt, passthrough
 

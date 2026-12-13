@@ -1,3 +1,5 @@
+import pytest
+
 from autoswitcher.claude_args import relaunch_flags, split
 
 
@@ -26,3 +28,8 @@ def test_relaunch_drops_every_session_picker_and_keeps_the_rest():
     flags, _, _ = split(["-c", "--resume", "abc", "--session-id", "u", "--fork-session", "--from-pr", "12", "--resume=x", "--model", "opus", "--add-dir", "d"])
     assert relaunch_flags(flags) == ["--model", "opus", "--add-dir", "d"]
     assert relaunch_flags(["--from-pr", "--verbose"]) == ["--verbose"]
+
+
+@pytest.mark.parametrize("flag", ["-v", "--version", "-h", "--help"])
+def test_version_and_help_are_not_supervised(flag):
+    assert split(["--allow-dangerously-skip-permissions", flag])[2] is True
